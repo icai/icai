@@ -1,9 +1,17 @@
+import { execFile } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
 
 // app-sources.w3cub.com sits behind Cloudflare and regularly returns 403 to
-// GitHub Actions egress IPs (or times out). The sister-apps section of README.md
-// is itself the committed snapshot: when the refresh fails we simply leave the
-// README untouched and exit successfully instead of failing the scheduled job.
+// GitHub Actions egress IPs (or times out). Requests go through curl instead of
+// Node's fetch because Cloudflare fingerprints the TLS handshake: undici's
+// fingerprint does not match the browser user-agent we send, which makes the
+// request look like a bot, while curl's own fingerprint is consistent.
+// The sister-apps section of README.md is itself the committed snapshot: when
+// the refresh fails we simply leave the README untouched and exit successfully
+// instead of failing the scheduled job.
 const defaultDataUrl = 'https://app-sources.w3cub.com/sister-apps/apps.json';
 const dataUrl = process.env.APPS_SOURCE_URL ?? defaultDataUrl;
 const attempts = Math.max(1, Number(process.env.APPS_FETCH_ATTEMPTS ?? 3) || 3);
@@ -54,18 +62,40 @@ const validateApps = (value) => {
   return value;
 };
 
+const statusMarker = '\n__HTTP_STATUS__:';
+
+const fetchOnce = async () => {
+  const args = [
+    '--silent',
+    '--show-error',
+    '--location',
+    '--compressed',
+    '--max-time',
+    '20',
+    '--write-out',
+    `${statusMarker}%{http_code}`,
+    ...Object.entries(requestHeaders).flatMap(([key, value]) => ['--header', `${key}: ${value}`]),
+    dataUrl,
+  ];
+  const { stdout } = await run('curl', args, { maxBuffer: 10 * 1024 * 1024 }).catch((error) => {
+    throw new Error(error.stderr?.trim() || error.message);
+  });
+  const statusIndex = stdout.lastIndexOf(statusMarker);
+  if (statusIndex === -1) {
+    throw new Error('curl returned no HTTP status.');
+  }
+  const status = Number(stdout.slice(statusIndex + statusMarker.length).trim());
+  if (!(status >= 200 && status < 300)) {
+    throw new Error(`${status} response from curl`);
+  }
+  return validateApps(JSON.parse(stdout.slice(0, statusIndex)));
+};
+
 const fetchRemoteApps = async () => {
   let lastError;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
-      const response = await fetch(dataUrl, {
-        headers: requestHeaders,
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!response.ok) {
-        throw new Error(`${response.status} ${response.statusText}`);
-      }
-      return validateApps(await response.json());
+      return await fetchOnce();
     } catch (error) {
       lastError = error;
       warn(`Fetch attempt ${attempt}/${attempts} for ${dataUrl} failed: ${error.message}`);

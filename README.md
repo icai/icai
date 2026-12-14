@@ -125,7 +125,12 @@ Clean UI, fast, no ads.
   <div><a href="https://apps.apple.com/us/app/qdiff/id6825630546"><strong>qDiff</strong></a></div>
   <div>Diff and merge for macOS</div>
 </td>
-<td width="25%"></td>
+<td width="25%" valign="top" align="center">
+  <div><a href="https://apps.apple.com/us/app/persim/id6835099132">
+  <img src="https://app-sources.w3cub.com/sister-apps/persim.png" alt="Persim icon" width="72" height="72" /></a></div>
+  <div><a href="https://apps.apple.com/us/app/persim/id6835099132"><strong>Persim</strong></a></div>
+  <div>Modern Chrome-style Browser</div>
+</td>
 <td width="25%"></td>
 <td width="25%"></td>
 </tr>
